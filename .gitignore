@@ -1,0 +1,6 @@
+# Training datasets
+*.csv
+
+# PyTorch data/checkpoints
+*.pt
+*.pth
