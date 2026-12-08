@@ -1,6 +1,30 @@
-# Training datasets
+# Training data (far too big for git -- see training/README section in the main README)
 *.csv
-
-# PyTorch data/checkpoints
 *.pt
+
+# PyTorch checkpoints (the exported engine weights live in engine/nnue_weights.bin)
 *.pth
+
+# Build outputs and other binaries -- publish executables as GitHub Releases instead
+*.exe
+*.dll
+*.o
+engine/deepchess
+engine/classical
+
+# Third-party tools: download them, don't commit them
+cutechess*/
+stockfish/
+
+# Match output
+*.pgn
+!coursework/**/*.pgn
+
+# Python / editor clutter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

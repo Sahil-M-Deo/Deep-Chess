@@ -1,39 +1,125 @@
 # ♟️ Deep Chess
 
-Build a chess engine from scratch using **classical AI search** and **reinforcement learning**. You will implement ideas like **Minimax**, **Alpha-Beta pruning**, board evaluation, transposition tables and self-play.
+A UCI chess engine written from scratch in C++: alpha-beta search with a
+transposition table, quiescence search, null-move pruning and late-move
+reductions, evaluated by an **NNUE** (efficiently updatable neural network)
+trained in PyTorch on ~7.9 million positions.
 
-By the end, your engine should be able to play complete games and make intelligent moves.
-
----
-
-## 🧠 What You’ll Learn
-
-- Board representation and legal move generation
-- Minimax, Alpha-Beta pruning and evaluation heuristics
-- Zobrist hashing and transposition tables
-- Basics of NNUE-style evaluation
-- Reinforcement learning with self-play and policy tuning
-- Engine testing and tournament-style benchmarking
+Built during the *Deep Chess* Summer of Code course (course exercises are in
+[`coursework/`](coursework)).
 
 ---
 
-## 📅 Timeline
+## Strength
 
-1. **Weeks 1-2:** Board representation, legal moves and game rules  
-2. **Weeks 3-4:** Minimax, Alpha-Beta pruning and evaluation heuristics  
-3. **Weeks 5-6:** Hashing, transposition tables and NNUE  
-4. **Weeks 7-8:** Self-play, RL tuning, testing and final tournament  
+| Match (5 s per move, 7 games in parallel) | Result |
+|---|---|
+| Deep Chess vs its own hand-written evaluation | *final result to be added* |
+| Deep Chess vs Saraf (classmate's engine) | **+24 −13 =2** (64 %, ≈ +100 Elo) |
+| Rating vs Stockfish 19 at fixed `UCI_Elo` levels (CCRL scale, 120+1) | *to be added* |
+
+## How it works
+
+### Network: perspective NNUE
+
+```
+board seen by side to move  (781 inputs) ─┐
+                                          ├─ shared 781→512 layer ─→ SCReLU ─→ concat (1024) ─→ 1 output (centipawns)
+board seen by the opponent  (781 inputs) ─┘
+```
+
+* **Inputs (781):** 768 piece-square features (colour × piece type × square,
+  relative to the viewing side, board mirrored for Black) + 1 "not all 32
+  pieces" flag + 4 castling rights + 8 en-passant files.
+* **Incremental updates:** a move changes only 2–4 inputs, so the two 512-wide
+  accumulators (White's view and Black's view) are updated by adding or
+  subtracting a few weight columns, and only when a position is actually
+  evaluated (lazy, one slot per ply).
+* **Evaluation** after the accumulators is a single fused 1024-long dot
+  product with SCReLU (`clamp(x,0,1)²`).
+* **Training:** squashed MSE (`sigmoid(cp/400)`) against clipped centipawn
+  targets; the net predicts cp/400 internally and the ×400 is folded into the
+  weights at export.
+
+### How it got here
+
+| Version | Speed (nodes/s, laptop) | Val. error (squashed) | Notes |
+|---|---|---|---|
+| Hand-written eval | ~3.8 M | — | fast but simple |
+| NNUE 781→512→256→128→1 | ~165 k | 7.00 | better eval, far too slow |
+| Pruned to 512→64→32→1 | ~495 k | 7.29 | structured pruning (`training/prune.py`) |
+| **Perspective 781→512 ×2 → 1** | **~2.6–3.0 M** | **≈7.3** | current engine |
+
+Other fixes along the way: `info score` is now reported from the side to
+move's point of view (UCI standard); reporting it from White's view had
+silently broken resign adjudication in test matches.
 
 ---
 
-## ⏳ Commitment
+## Quick start
 
-Expect around **5-6 hours per week**.
+### Build (Linux / WSL / macOS)
+
+```bash
+cd engine
+make              # ./deepchess  (NNUE)
+make classical    # ./classical  (hand-written eval only)
+make windows      # deepchess.exe + classical.exe via MinGW (sudo apt install g++-mingw-w64-x86-64-posix)
+```
+
+`nnue_weights.bin` must sit next to the executable. Any UCI GUI works
+(Cute Chess, Arena, En Croissant, …).
+
+### Try it from the terminal
+
+```bash
+cd engine
+printf "uci\nisready\nposition startpos moves e2e4\ngo movetime 2000\nquit\n" | ./deepchess
+```
+
+### Run a test match
+
+Needs [cutechess-cli](https://github.com/cutechess/cutechess).
+
+```bash
+cd testing
+CUTECHESS=/path/to/cutechess-cli ./match.sh ../engine/deepchess ../engine/classical 40 st=5 4
+```
 
 ---
 
-## 🏁 Final Showdown
+## Training your own network
 
-At the end, all engines compete in a tournament.
+The training data (CSV files of FEN + evaluation, ~7.9 M positions) is not in
+the repo because of its size.
 
-May the best engine win.
+```bash
+cd training
+python3 process_training_data.py       # CSVs -> piece_indices.pt, castle.pt, ep.pt, targets.pt
+python3 train_perspective.py           # -> weights_perspective.pth   (GPU recommended)
+python3 convert_pth_to_bin.py weights_perspective.pth   # -> nnue_weights.bin + nnue_dims.hpp
+cp nnue_weights.bin nnue_dims.hpp ../engine/ && cd ../engine && make
+```
+
+`perspective_colab.ipynb` runs the training on a free Colab GPU (about
+17 s per epoch on a T4). The older deep network (`Training_NN.py`) and
+`prune.py` are kept for reference; `convert_pth_to_bin.py` and `nnue.hpp`
+support both architectures, selected by `nnue_dims.hpp`.
+
+---
+
+## Repository layout
+
+```
+engine/        engine.cpp, nnue.hpp, nnue_dims.hpp, nnue_weights.bin, chess.hpp, Makefile
+training/      data processing, training (perspective + original), pruning, export, Colab notebook
+testing/       openings.epd (28 balanced openings), match.sh (cutechess wrapper)
+coursework/    weekly course exercises (weeks 1-4)
+```
+
+## Credits
+
+* [`chess.hpp`](engine/chess.hpp) — move generation library by Disservin
+  ([chess-library](https://github.com/Disservin/chess-library), MIT licence).
+* Course and project structure by the Deep Chess mentors
+  ([suhas11A/Deep-Chess](https://github.com/suhas11A/Deep-Chess)).
