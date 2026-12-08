@@ -30,7 +30,9 @@ nothing is sent to a server.
 |---|---|
 | Deep Chess vs its own hand-written evaluation | *final result to be added* |
 | Deep Chess vs Saraf (classmate's engine) | **+24 −13 =2** (64 %, ≈ +100 Elo) |
-| Rating vs Stockfish 19 at fixed `UCI_Elo` levels (CCRL scale, 120+1) | *to be added* |
+| Rating vs Stockfish 19 at fixed `UCI_Elo` levels (CCRL scale, 120+1, 80 games) | **≈ 2540** (95 % range 2440–2645) |
+
+Gauntlet detail (20 games each): vs SF 2100 **85 %**, vs SF 2400 **72.5 %**, vs SF 2700 **30 %**, vs SF 3000 **10 %**.
 
 ## How it works
 
