@@ -140,7 +140,10 @@ struct TTEntry
     int gen=-1;   // which search (real move) this entry was computed in -- see new_search()
 };
 
-const size_t TT_SIZE = size_t(1)<<22; // ~4M slots, fixed
+#ifndef TT_BITS
+#define TT_BITS 22   // 4M slots (~128 MB); the web build uses 20 (~32 MB)
+#endif
+const size_t TT_SIZE = size_t(1)<<TT_BITS;
 
 // ---- extra positional feature weights (reasonable hand-picked defaults,
 // not machine-tuned -- see chat for what each term does and why). All of
@@ -862,129 +865,136 @@ Move search_best(Engine &engine,Board &board,int max_depth,int budget_ms,bool ti
 // ----------------------------------------------------------------------------
 //  UCI loop (stolen from ai)
 // ----------------------------------------------------------------------------
-void uci_loop()
+// Handles one line of UCI input. Returns false on "quit".
+// (Split out of uci_loop so the browser build can feed commands one at a time.)
+bool uci_handle_line(Board &board, Engine &engine, const string &line)
 {
-    Board board(START_FEN);
-    Engine engine;           
-    string line;
+    istringstream iss(line);
+    string token;
+    iss>>token;
 
-    while(getline(cin,line))
+    if(token=="uci")
     {
-        istringstream iss(line);
-        string token;
-        iss>>token;
-
-        if(token=="uci")
-        {
-            cout<<"id name MyEngine\n";
-            cout<<"id author hp\n";
-            cout<<"uciok\n"<<flush;
-        }
-        else if(token=="isready")
-        {
-            cout<<"readyok\n"<<flush;
-        }
-        else if(token=="ucinewgame")
+        cout<<"id name MyEngine\n";
+        cout<<"id author hp\n";
+        cout<<"uciok\n"<<flush;
+    }
+    else if(token=="isready")
+    {
+        cout<<"readyok\n"<<flush;
+    }
+    else if(token=="ucinewgame")
+    {
+        board=Board(START_FEN);
+        engine.clear_tt();
+        nnue::full_refresh(board,nnue::g_state);
+    }
+    else if(token=="position")
+    {
+        string sub;
+        iss>>sub;
+        if(sub=="startpos")
         {
             board=Board(START_FEN);
-            engine.clear_tt();
-            nnue::full_refresh(board,nnue::g_state);
         }
-        else if(token=="position")
+        else if(sub=="fen")
         {
-            string sub;
-            iss>>sub;
-            if(sub=="startpos")
-            {
-                board=Board(START_FEN);
-            }
-            else if(sub=="fen")
-            {
-                string fen,part;
-                for(int i=0;i<6 && iss>>part;i++)
-                    fen += (i? " ":"") + part;
-                board=Board(fen);
-            }
-            string mv;
-            while(iss>>mv)
-            {
-                if(mv=="moves") 
+            string fen,part;
+            for(int i=0;i<6 && iss>>part;i++)
+                fen += (i? " ":"") + part;
+            board=Board(fen);
+        }
+        string mv;
+        while(iss>>mv)
+        {
+            if(mv=="moves") 
 					continue;
-                Movelist ml;
-                movegen::legalmoves(ml,board);
-                for(auto m:ml)
-                    if(uci::moveToUci(m)==mv){ 
+            Movelist ml;
+            movegen::legalmoves(ml,board);
+            for(auto m:ml)
+                if(uci::moveToUci(m)==mv){ 
 						board.makeMove(m); 
 						break; 
 					}
-            }
-            nnue::full_refresh(board,nnue::g_state);
         }
-        else if(token=="go")
+        nnue::full_refresh(board,nnue::g_state);
+    }
+    else if(token=="go")
+    {
+        // parse the clock
+        int wtime=-1, btime=-1, winc=0, binc=0, movetime=-1, depth=-1, movestogo=-1;
+        string t;
+        while(iss>>t)
         {
-            // parse the clock
-            int wtime=-1, btime=-1, winc=0, binc=0, movetime=-1, depth=-1, movestogo=-1;
-            string t;
-            while(iss>>t)
-            {
-                if     (t=="wtime")     iss>>wtime;
-                else if(t=="btime")     iss>>btime;
-                else if(t=="winc")      iss>>winc;
-                else if(t=="binc")      iss>>binc;
-                else if(t=="movetime")  iss>>movetime;
-                else if(t=="depth")     iss>>depth;
-                else if(t=="movestogo") iss>>movestogo;
-            }
+            if     (t=="wtime")     iss>>wtime;
+            else if(t=="btime")     iss>>btime;
+            else if(t=="winc")      iss>>winc;
+            else if(t=="binc")      iss>>binc;
+            else if(t=="movetime")  iss>>movetime;
+            else if(t=="depth")     iss>>depth;
+            else if(t=="movestogo") iss>>movestogo;
+        }
 
-            int  max_depth = MAX_PLY;
-            int  budget    = 0;
-            bool timed     = true;
+        int  max_depth = MAX_PLY;
+        int  budget    = 0;
+        bool timed     = true;
 
-            if(movetime>0)
-            {
-                budget = movetime - 30; 
-            }
-            else if(wtime>=0 || btime>=0)
-            {
-                bool white = (board.sideToMove()==Color::WHITE);
-                int  mytime = white ? wtime : btime;
-                int  myinc  = white ? winc  : binc;
-                if(mytime<0) 
+        if(movetime>0)
+        {
+            budget = movetime - 30; 
+        }
+        else if(wtime>=0 || btime>=0)
+        {
+            bool white = (board.sideToMove()==Color::WHITE);
+            int  mytime = white ? wtime : btime;
+            int  myinc  = white ? winc  : binc;
+            if(mytime<0) 
 					mytime=0;
 
-                int  togo = (movestogo>0) ? movestogo : 25;
-                budget = mytime/togo + myinc/2 - 30;
+            int  togo = (movestogo>0) ? movestogo : 25;
+            budget = mytime/togo + myinc/2 - 30;
 
-                int safety_cap = mytime/2;
+            int safety_cap = mytime/2;
 				//if format is 40 moves in 5 min, then it gives issue on last move.
-                budget=min(budget,safety_cap);
-            }
-            else
-            {
-                // no clock info -> behave like the old fixed-depth engine
-                timed = false;
-                max_depth = (depth>0) ? depth : PLAY_DEPTH;
-            }
+            budget=min(budget,safety_cap);
+        }
+        else
+        {
+            // no clock info -> behave like the old fixed-depth engine
+            timed = false;
+            max_depth = (depth>0) ? depth : PLAY_DEPTH;
+        }
 
-            if(depth>0)
+        if(depth>0)
 				max_depth = min(max_depth, depth);
-            if(timed && budget < 5) 
+        if(timed && budget < 5) 
 				budget = 5;            // never go below 5ms
 
-            Move best = search_best(engine, board, max_depth, budget, timed);
-            if(best==Move::NO_MOVE)
-            {
-                Movelist ml;
-                movegen::legalmoves(ml,board);
-                if(!ml.empty()) best = ml[0];
-            }
-            cout<<"bestmove "<<uci::moveToUci(best)<<"\n"<<flush;
-        }
-        else if(token=="quit")
+        Move best = search_best(engine, board, max_depth, budget, timed);
+        if(best==Move::NO_MOVE)
         {
-            break;
+            Movelist ml;
+            movegen::legalmoves(ml,board);
+            if(!ml.empty()) best = ml[0];
         }
+        cout<<"bestmove "<<uci::moveToUci(best)<<"\n"<<flush;
     }
+    else if(token=="quit")
+    {
+        return false;
+    }
+    return true;
+}
+
+void uci_loop()
+{
+    Board board(START_FEN);
+    Engine engine;
+    string line;
+
+    while(getline(cin,line))
+        if(!uci_handle_line(board,engine,line))
+            break;
 }
 
 
@@ -1008,6 +1018,41 @@ string resolve_weights_path(const char* argv0)
     return NNUE_WEIGHTS_FILE;  
 }
 
+#ifdef __EMSCRIPTEN__
+// ---------------------------------------------------------------------------
+// Browser build (see web/build.sh). The weights are embedded in the .wasm at
+// /nnue_weights.bin; JavaScript sends UCI lines to uci_command() from a Web
+// Worker, and everything the engine prints arrives back line by line.
+// ---------------------------------------------------------------------------
+#include <emscripten/emscripten.h>
+
+static Board  *g_web_board  = nullptr;
+static Engine *g_web_engine = nullptr;
+
+// Safe to call any number of times; whichever of main() / the first
+// uci_command() runs first does the setup (JS may call in before main()).
+static void web_init()
+{
+    if(g_web_board) return;
+    if(!nnue::load_weights("/nnue_weights.bin"))
+        cout << "info string failed to load weights -- using classical eval\n" << flush;
+    g_web_board  = new Board(START_FEN);
+    g_web_engine = new Engine();
+    nnue::full_refresh(*g_web_board, nnue::g_state);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void uci_command(const char *line)
+{
+    web_init();
+    uci_handle_line(*g_web_board, *g_web_engine, string(line));
+}
+
+int main()
+{
+    web_init();
+    return 0;   // runtime stays alive (-sEXIT_RUNTIME=0) and waits for uci_command()
+}
+#else
 int main(int argc, char** argv)
 {
     string weights_path = (argc > 0) ? resolve_weights_path(argv[0]) : NNUE_WEIGHTS_FILE;
@@ -1025,3 +1070,4 @@ int main(int argc, char** argv)
 
     uci_loop();
 }
+#endif

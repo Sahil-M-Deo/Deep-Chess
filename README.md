@@ -8,6 +8,13 @@ trained in PyTorch on ~7.9 million positions.
 Built during the *Deep Chess* Summer of Code course (course exercises are in
 [`coursework/`](coursework)).
 
+### ▶ [Play it in your browser](https://sahil-m-deo.github.io/Deep-Chess/)
+
+Play against Deep Chess at five strength levels, or switch to analysis mode to
+see its evaluation, search depth and best line for any position. The engine is
+compiled to WebAssembly and runs locally in your browser — nothing is sent to a
+server.
+
 ---
 
 ## Strength
@@ -88,6 +95,24 @@ CUTECHESS=/path/to/cutechess-cli ./match.sh ../engine/deepchess ../engine/classi
 
 ---
 
+## The website
+
+`docs/` is a static site served by GitHub Pages: `index.html` + `app.js`
+(board UI with [cm-chessboard](https://github.com/shaack/cm-chessboard) and
+[chess.js](https://github.com/jhlywa/chess.js)), `engine-worker.js` (runs the
+engine in a Web Worker), and `engine.js` / `engine.wasm` built from the same
+`engine/` sources:
+
+```bash
+cd web && ./build.sh        # needs Emscripten (sudo apt install emscripten); writes docs/engine.js + docs/engine.wasm
+cd ../docs && python3 -m http.server 8000   # then open http://localhost:8000
+```
+
+The weights are embedded in `engine.wasm`, so rebuild after exporting a new
+network. The web build uses a 32 MB hash table (`-DTT_BITS=20`) instead of 128 MB.
+
+---
+
 ## Training your own network
 
 The training data (CSV files of FEN + evaluation, ~7.9 M positions) is not in
@@ -112,6 +137,8 @@ support both architectures, selected by `nnue_dims.hpp`.
 
 ```
 engine/        engine.cpp, nnue.hpp, nnue_dims.hpp, nnue_weights.bin, chess.hpp, Makefile
+docs/          the website (GitHub Pages): board UI + the engine compiled to WebAssembly
+web/           build.sh -- compiles engine/ to docs/engine.js + docs/engine.wasm
 training/      data processing, training (perspective + original), pruning, export, Colab notebook
 testing/       openings.epd (28 balanced openings), match.sh (cutechess wrapper)
 coursework/    weekly course exercises (weeks 1-4)
@@ -121,5 +148,8 @@ coursework/    weekly course exercises (weeks 1-4)
 
 * [`chess.hpp`](engine/chess.hpp) — move generation library by Disservin
   ([chess-library](https://github.com/Disservin/chess-library), MIT licence).
+* Website board: [cm-chessboard](https://github.com/shaack/cm-chessboard) (MIT), rules:
+  [chess.js](https://github.com/jhlywa/chess.js) (BSD-2), pieces by
+  [Cburnett](https://en.wikipedia.org/wiki/User:Cburnett) (CC BY-SA 3.0).
 * Course and project structure by the Deep Chess mentors
   ([suhas11A/Deep-Chess](https://github.com/suhas11A/Deep-Chess)).
