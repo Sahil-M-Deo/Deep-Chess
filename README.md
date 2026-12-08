@@ -10,10 +10,17 @@ Built during the *Deep Chess* Summer of Code course (course exercises are in
 
 ### ▶ [Play it in your browser](https://sahil-m-deo.github.io/Deep-Chess/)
 
-Play against Deep Chess at five strength levels, or switch to analysis mode to
-see its evaluation, search depth and best line for any position. The engine is
-compiled to WebAssembly and runs locally in your browser — nothing is sent to a
-server.
+Play against Deep Chess with real clocks (1, 3, 5 or 10 minutes, or untimed
+Classical where it thinks up to 7 s per move) at five difficulty levels, or switch
+to analysis mode to see its evaluation, search depth and best line for any
+position. The engine is compiled to WebAssembly and runs locally in your browser —
+nothing is sent to a server.
+
+**Download:** ready-to-run builds for
+[Windows](https://sahil-m-deo.github.io/Deep-Chess/downloads/deep-chess-windows.zip) and
+[Linux](https://sahil-m-deo.github.io/Deep-Chess/downloads/deep-chess-linux.zip)
+(engine + `nnue_weights.bin`; works in any UCI GUI). How it all works:
+[About page](https://sahil-m-deo.github.io/Deep-Chess/about.html).
 
 ---
 
@@ -137,7 +144,8 @@ support both architectures, selected by `nnue_dims.hpp`.
 
 ```
 engine/        engine.cpp, nnue.hpp, nnue_dims.hpp, nnue_weights.bin, chess.hpp, Makefile
-docs/          the website (GitHub Pages): board UI + the engine compiled to WebAssembly
+docs/          the website (GitHub Pages): play/analysis page, about page, engine downloads,
+               and the engine compiled to WebAssembly
 web/           build.sh -- compiles engine/ to docs/engine.js + docs/engine.wasm
 training/      data processing, training (perspective + original), pruning, export, Colab notebook
 testing/       openings.epd (28 balanced openings), match.sh (cutechess wrapper)

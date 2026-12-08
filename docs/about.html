@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>About Deep Chess — how it works &amp; downloads</title>
+    <meta name="description" content="How the Deep Chess engine works: alpha-beta search, a perspective NNUE evaluation, training, the WebAssembly build, and downloads.">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%232f6b4f'/><text x='50' y='72' font-size='64' text-anchor='middle' fill='white'>♞</text></svg>">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-header">
+    <div class="brand">
+        <span class="brand-mark" aria-hidden="true">♞</span>
+        <div>
+            <h1>Deep Chess</h1>
+            <p class="tagline">A homemade NNUE chess engine — running entirely in your browser</p>
+        </div>
+    </div>
+    <nav class="site-nav">
+        <a href="index.html">Play</a>
+        <a href="about.html" class="current">About &amp; download</a>
+        <a href="https://github.com/Sahil-M-Deo/Deep-Chess">GitHub</a>
+    </nav>
+</header>
+
+<main class="about">
+    <section class="card lead">
+        <p>
+            <strong>Deep Chess</strong> is a chess engine written in C++ by Sahil Deo during the
+            <em>Deep Chess</em> Summer of Code course. It searches with alpha-beta and judges positions with a small
+            neural network (an <abbr title="Efficiently Updatable Neural Network">NNUE</abbr>) trained in PyTorch on
+            about 7.9 million positions. The engine you play on this site is the same C++ code, compiled to
+            WebAssembly.
+        </p>
+        <div class="stat-row">
+            <div class="stat"><b>~2.6–3.0 M</b><span>positions / second (native)</span></div>
+            <div class="stat"><b>~1.4 M</b><span>positions / second (in browser)</span></div>
+            <div class="stat"><b>401,409</b><span>network parameters</span></div>
+            <div class="stat"><b>+100 Elo</b><span>vs a classmate's engine (64 %)</span></div>
+        </div>
+    </section>
+
+    <section class="card" id="download">
+        <h2>Download the engine</h2>
+        <p>
+            Deep Chess speaks the <abbr title="Universal Chess Interface">UCI</abbr> protocol, so it plugs into any
+            chess GUI — <a href="https://cutechess.com/">Cute Chess</a>, Arena,
+            <a href="https://encroissant.org/">En Croissant</a>, Banksia… Each zip contains two builds plus the
+            network weights; keep <code>nnue_weights.bin</code> in the same folder as the engine.
+        </p>
+        <div class="downloads">
+            <a class="download" href="downloads/deep-chess-windows.zip" download>
+                <b>Windows</b><span>deep-chess-windows.zip · 3.1 MB</span>
+            </a>
+            <a class="download" href="downloads/deep-chess-linux.zip" download>
+                <b>Linux</b><span>deep-chess-linux.zip · 3.5 MB</span>
+            </a>
+        </div>
+        <ul class="small">
+            <li><code>deepchess-avx2</code> — the fast build, for CPUs with AVX2 (most PCs from about 2015 on).</li>
+            <li><code>deepchess-compat</code> — for older CPUs; use it if the AVX2 build won't start.</li>
+            <li>The builds aren't code-signed, so Windows SmartScreen may warn about an unknown publisher
+                (“More info” → “Run anyway”). Source code and build instructions are
+                <a href="https://github.com/Sahil-M-Deo/Deep-Chess">on GitHub</a>.</li>
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>Search</h2>
+        <p>Every move, the engine looks ahead through the game tree and picks the line that holds up best
+            against the opponent's best replies:</p>
+        <ul>
+            <li><b>Alpha-beta with principal-variation search (PVS)</b> — the first move gets a full search, the rest
+                get a cheap “can this beat what I have?” probe and are only re-searched if it says yes.</li>
+            <li><b>Iterative deepening</b> — search depth 1, 2, 3, … until time runs out; each finished depth
+                improves move ordering for the next, and no new depth is started once half the time is used.</li>
+            <li><b>Transposition table</b> — 4 M entries (32 MB in the browser) keyed by Zobrist hashes, so positions
+                reached by different move orders are only searched once.</li>
+            <li><b>Move ordering</b> — hash move first, then captures by most-valuable-victim / least-valuable-attacker,
+                then two killer moves per ply, then the history heuristic.</li>
+            <li><b>Null-move pruning</b> — “if I pass and I'm still winning, this line is too good”: cuts whole
+                subtrees with a reduced-depth search.</li>
+            <li><b>Late-move reductions</b> — quiet moves ordered late are searched one ply shallower, and only
+                re-searched if they surprise.</li>
+            <li><b>Quiescence search</b> — at the end of the main search, captures keep being played out so the
+                network never has to judge a position in the middle of a trade.</li>
+            <li><b>Repetition and fifty-move detection</b>, checked before the hash table so a repeated position is
+                always recognised as a draw.</li>
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>Evaluation: a perspective NNUE</h2>
+        <div class="arch" aria-label="Network architecture diagram">
+            <div class="arch-col">
+                <div class="arch-box">Board from the side to move's view<small>781 inputs</small></div>
+                <div class="arch-box">Board from the opponent's view<small>781 inputs</small></div>
+            </div>
+            <div class="arch-arrow">→</div>
+            <div class="arch-col">
+                <div class="arch-box accent">Shared layer<small>781 → 512</small></div>
+                <div class="arch-box accent">Shared layer<small>781 → 512</small></div>
+            </div>
+            <div class="arch-arrow">→</div>
+            <div class="arch-col"><div class="arch-box">SCReLU, joined<small>1,024 values</small></div></div>
+            <div class="arch-arrow">→</div>
+            <div class="arch-col"><div class="arch-box accent">Output<small>1 number: centipawns</small></div></div>
+        </div>
+        <ul>
+            <li><b>Inputs (781):</b> one switch per (colour, piece type, square) — 768 of them, seen from the viewing
+                side with the board mirrored for Black — plus castling rights, the en-passant file, and a
+                “not all 32 pieces left” flag.</li>
+            <li><b>Two views, one set of weights:</b> the same 781 → 512 layer is applied to the board as the side to
+                move sees it and as the opponent sees it, so the network learns one notion of a good position and
+                applies it to both players.</li>
+            <li><b>Efficiently updatable:</b> a move changes only 2–4 of the inputs, so instead of recomputing the
+                first layer, the engine keeps both 512-wide results (“accumulators”) and adds or subtracts a few
+                weight columns per move — and only when a position is actually evaluated.</li>
+            <li><b>Cheap to finish:</b> after the accumulators, an evaluation is a single 1,024-long dot product with
+                the SCReLU activation, clamp(x, 0, 1)² — about 1,000 multiply-adds, where the engine's first network
+                needed about 164,000.</li>
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>Training</h2>
+        <ul>
+            <li><b>Data:</b> ~7.9 million positions (FEN + evaluation), targets clipped to ±1000 centipawns, all
+                from the side to move's point of view. 90 % for training, 10 % held out for validation.</li>
+            <li><b>Loss:</b> mean squared error on <code>sigmoid(cp / 400)</code> — roughly “expected score” — so the
+                network cares about the difference between +0.5 and +1.5, not between +8 and +10.</li>
+            <li><b>Setup:</b> PyTorch, AdamW, learning rate halved on plateaus, early stopping; the network predicts
+                cp/400 internally and the ×400 is folded into the weights on export. About 17 s per epoch on a
+                free Colab T4 GPU.</li>
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>How it got here</h2>
+        <p>The first network was accurate but far too slow to search deeply, so most of the work went into speed:</p>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Version</th><th>Speed (native)</th><th>Validation error*</th></tr></thead>
+                <tbody>
+                <tr><td>Hand-written evaluation</td><td>~3.8 M pos/s</td><td>—</td></tr>
+                <tr><td>NNUE 781 → 512 → 256 → 128 → 1</td><td>~165 k pos/s</td><td>7.00</td></tr>
+                <tr><td>Pruned to 781 → 512 → 64 → 32 → 1</td><td>~495 k pos/s</td><td>7.29</td></tr>
+                <tr class="hl"><td>Perspective 781 → 512 ×2 → 1 (current)</td><td>~2.6–3.0 M pos/s</td><td>≈ 7.3</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="small">* RMSE in win-probability percentage points (sigmoid(cp/400)); lower is better.</p>
+        <ul>
+            <li><b>Structured pruning</b> removed whole neurons that contributed least (scored by how much their output
+                varies × how strongly the next layer uses it), with fine-tuning between rounds — 3× faster.</li>
+            <li><b>The perspective architecture</b> dropped the middle layers altogether — another ~5× — for almost
+                no loss in accuracy. With depth restored, the network's better judgement started winning games.</li>
+            <li><b>A sneaky bug:</b> the engine reported scores from White's point of view instead of its own (the UCI
+                rule). Test matches adjudicate a game as lost once an engine's own score stays below −6 pawns, so
+                whenever the engine got a big advantage <em>as Black</em>, it looked lost and the game was scored for
+                White. Fixing one line turned a suspicious 32–5 White/Black split into normal results.</li>
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>In your browser</h2>
+        <ul>
+            <li>The C++ engine is compiled to <b>WebAssembly</b> with Emscripten, with the network weights embedded in
+                the 1.8 MB <code>engine.wasm</code>. It runs in a Web Worker, so the page stays responsive while it
+                thinks, and nothing is sent to a server.</li>
+            <li>It searches about <b>1.4 M positions per second</b> — roughly 55–60 % of native speed.</li>
+            <li><b>Timed games</b> pass the real clocks to the engine (no increment), which spends about 1/25 of its
+                remaining time per move and never more than half of it. <b>Classical</b> games have no clock;
+                the engine thinks for up to 7 seconds.</li>
+            <li><b>Difficulty</b> caps the search depth (2, 4, 6 or 9 half-moves); “Full strength” only stops when its
+                time is up.</li>
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>Credits</h2>
+        <ul class="small">
+            <li>Move generation: <a href="https://github.com/Disservin/chess-library">chess-library</a> by Disservin (MIT).</li>
+            <li>Board: <a href="https://github.com/shaack/cm-chessboard">cm-chessboard</a> (MIT). Rules:
+                <a href="https://github.com/jhlywa/chess.js">chess.js</a> (BSD-2-Clause).</li>
+            <li>Pieces by <a href="https://en.wikipedia.org/wiki/User:Cburnett">Cburnett</a>,
+                <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</li>
+            <li>Course: the Deep Chess Summer of Code mentors.</li>
+        </ul>
+    </section>
+</main>
+
+<footer class="site-footer">
+    <p><a href="index.html">← Play Deep Chess</a> · <a href="https://github.com/Sahil-M-Deo/Deep-Chess">Source code</a></p>
+</footer>
+</body>
+</html>

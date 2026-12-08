@@ -77,6 +77,14 @@ let lastInfo = null          // latest analysis info for the current position
 let lastInfoFen = null
 let gameStartFen = chess.fen() // position the move list counts from (start or loaded FEN)
 
+// Clocks (play mode). tcMinutes 0 = Classical: no clock, engine thinks up to 7 s.
+const CLASSICAL_MOVETIME = 7000
+let tcMinutes = 5
+const clock = {w: 0, b: 0}    // remaining ms, as of clockSince
+let clockRunning = null       // "w" | "b" | null
+let clockSince = 0
+let flagged = null            // colour that ran out of time
+
 const board = new Chessboard($("board"), {
     position: chess.fen(),
     assetsUrl: "vendor/cm-chessboard/assets/",
@@ -87,8 +95,10 @@ const board = new Chessboard($("board"), {
 // ===========================================================================
 // Board input
 // ===========================================================================
+function isOver() { return chess.isGameOver() || flagged !== null }
+
 function canUserMove() {
-    if (chess.isGameOver() || pendingPromotion) return false
+    if (isOver() || pendingPromotion) return false
     if (mode === "play") return !thinking && chess.turn() === userColor
     return true
 }
@@ -139,7 +149,9 @@ board.enableMoveInput((event) => {
 // fromBoard: the user just dragged/clicked this move, and the board is still
 // animating it -- moveInputFinished re-syncs the board afterwards.
 function playMove(move, {fromBoard = false, byEngine = false} = {}) {
+    if (isOver()) return false
     let played
+    chargeClock()   // the mover's thinking time comes off their clock
     try { played = chess.move(move) } catch { return false }
     if (!played) return false
     afterPositionChange({sync: !fromBoard, keepEval: byEngine})
@@ -152,7 +164,9 @@ function afterPositionChange({sync = true, keepEval = false} = {}) {
     renderMoves()
     updateStatus()
     if (!keepEval) clearEngineOutput()   // after the engine's own move, keep showing its evaluation
-    if (chess.isGameOver()) return
+    updateClockState()
+    renderClocks()
+    if (isOver()) return
     if (mode === "play" && chess.turn() !== userColor) engineMove()
     if (mode === "analyse") startAnalysis()
 }
@@ -170,7 +184,7 @@ function engineMove() {
     thinking = true
     document.body.classList.add("thinking")
     updateStatus()
-    job = engine.search(fen, $("level").value, (info) => showInfo(info, fen))
+    job = engine.search(fen, playGoArgs(), (info) => showInfo(info, fen))
     const mine = job
     mine.promise.then((best) => {
         if (job !== mine || !best || chess.fen() !== fen) return
@@ -207,6 +221,92 @@ function startAnalysis() {
     next()
 }
 
+// "go" arguments for the engine's move: the real clock in timed games (the
+// engine does its own time management), 7 s per move in Classical, plus the
+// difficulty's depth cap.
+function playGoArgs() {
+    let args = tcMinutes > 0
+        ? `wtime ${Math.max(1, Math.round(remaining("w")))} btime ${Math.max(1, Math.round(remaining("b")))} winc 0 binc 0`
+        : `movetime ${CLASSICAL_MOVETIME}`
+    const depth = +$("level").value
+    if (depth > 0) args += ` depth ${depth}`
+    return args
+}
+
+// ===========================================================================
+// Clocks
+// ===========================================================================
+function remaining(color) {
+    return clock[color] - (clockRunning === color ? performance.now() - clockSince : 0)
+}
+
+function chargeClock() {
+    if (!clockRunning) return
+    const now = performance.now()
+    clock[clockRunning] -= now - clockSince
+    clockSince = now
+}
+
+function resetClocks() {
+    clock.w = clock.b = tcMinutes * 60000
+    clockRunning = null
+    flagged = null
+}
+
+// After any position change: run the side to move's clock, but only in a
+// timed play-mode game that has started (after White's first move) and isn't over.
+function updateClockState() {
+    chargeClock()
+    const live = mode === "play" && tcMinutes > 0 && !isOver() && chess.history().length > 0
+    clockRunning = live ? chess.turn() : null
+    clockSince = performance.now()
+}
+
+function formatClock(ms) {
+    ms = Math.max(0, ms)
+    const total = ms / 1000
+    const m = Math.floor(total / 60)
+    if (ms < 10000) return `0:0${Math.floor(total)}.${Math.floor((ms % 1000) / 100)}`
+    const sec = Math.floor(total % 60)
+    return `${m}:${String(sec).padStart(2, "0")}`
+}
+
+function renderClocks() {
+    const bottom = board.getOrientation() === COLOR.white ? "w" : "b"
+    const top = bottom === "w" ? "b" : "w"
+    for (const [id, color] of [["clockBottom", bottom], ["clockTop", top]]) {
+        const row = $(id)
+        const name = mode === "play"
+            ? (color === userColor ? "You" : "Deep Chess") + (color === "w" ? " (White)" : " (Black)")
+            : (color === "w" ? "White" : "Black")
+        row.querySelector(".clock-name").textContent = name
+        const timed = mode === "play" && tcMinutes > 0
+        const left = remaining(color)
+        row.querySelector(".clock-time").textContent = timed ? formatClock(left) : (mode === "play" ? "∞" : "")
+        row.querySelector(".clock-time").style.display = timed || mode === "play" ? "" : "none"
+        row.classList.toggle("active", clockRunning === color)
+        row.classList.toggle("low", timed && left < 10000 && (clockRunning === color || flagged === color))
+    }
+}
+
+function onFlag(color) {
+    chargeClock()
+    clock[color] = 0
+    flagged = color
+    clockRunning = null
+    cancelSearch()
+    board.removeLegalMovesMarkers()
+    updateStatus()
+    renderClocks()
+}
+
+setInterval(() => {
+    if (clockRunning) {
+        if (remaining(clockRunning) <= 0) onFlag(clockRunning)
+        renderClocks()
+    }
+}, 100)
+
 function uciToMove(uci) {
     return {from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci.length > 4 ? uci[4] : undefined}
 }
@@ -236,7 +336,11 @@ function updateStatus() {
     el.classList.remove("over")
     const side = chess.turn() === "w" ? "White" : "Black"
     let text
-    if (chess.isCheckmate()) {
+    if (flagged) {
+        const winner = flagged === "w" ? "Black" : "White"
+        text = `${flagged === "w" ? "White" : "Black"} ran out of time — ${winner} wins`
+        if (mode === "play") text += flagged === userColor ? ". Deep Chess wins!" : ". You win!"
+    } else if (chess.isCheckmate()) {
         text = `Checkmate — ${chess.turn() === "w" ? "Black" : "White"} wins`
         if (mode === "play") text += chess.turn() === userColor ? ". Deep Chess wins!" : ". You win!"
     } else if (chess.isStalemate()) text = "Draw by stalemate"
@@ -245,7 +349,7 @@ function updateStatus() {
     else if (chess.isDraw()) text = "Draw by the fifty-move rule"
     else if (mode === "play") text = thinking ? "Deep Chess is thinking…" : "Your move" + (chess.inCheck() ? " — you're in check" : "")
     else text = `${side} to move` + (chess.inCheck() ? " — check" : "")
-    if (chess.isGameOver()) el.classList.add("over")
+    if (isOver()) el.classList.add("over")
     el.textContent = text
 }
 
@@ -276,7 +380,7 @@ function showInfo(info, fen) {
 
     $("engineEval").textContent = score.text
     const nps = info.time > 0 ? Math.round(info.nodes / info.time * 1000) : 0
-    $("engineStats").textContent = `depth ${info.depth} · ${formatCount(info.nodes)} nodes · ${formatCount(nps)}/s`
+    $("engineStats").textContent = `depth ${info.depth} · ${formatCount(info.nodes)} nodes` + (info.time >= 20 ? ` · ${formatCount(nps)}/s` : "")
     $("enginePv").textContent = pvToSan(fen, info.pv.slice(0, 12))
 
     const pct = Math.min(98, Math.max(2, score.white * 100))
@@ -346,6 +450,7 @@ function setMode(newMode) {
     $("tabAnalyse").setAttribute("aria-selected", mode === "analyse")
     $("playBody").classList.toggle("hidden", mode !== "play")
     $("analyseBody").classList.toggle("hidden", mode !== "analyse")
+    updateTakeBack()
     afterPositionChange()
 }
 
@@ -354,6 +459,7 @@ function newGame() {
     engine.newGame()
     chess.reset()
     gameStartFen = chess.fen()
+    resetClocks()
     userColor = colorChoice === "r" ? (Math.random() < 0.5 ? "w" : "b") : colorChoice
     setOrientation(userColor === "w" ? COLOR.white : COLOR.black)
     afterPositionChange()
@@ -362,14 +468,24 @@ function newGame() {
 function setOrientation(color) {
     board.setOrientation(color)
     $("evalBar").classList.toggle("flipped", color === COLOR.black)
+    renderClocks()
 }
 
 function flip() {
     setOrientation(board.getOrientation() === COLOR.white ? COLOR.black : COLOR.white)
 }
 
+// Take-backs are only allowed when there's no clock (Classical, or analysis).
+function updateTakeBack() {
+    const timed = tcMinutes > 0
+    $("undo").disabled = timed
+    $("undo").title = timed ? "Take-backs are only available in Classical (untimed) games" : ""
+}
+
 function takeBack() {
     if (chess.history().length === 0) return
+    if (mode === "play" && tcMinutes > 0) return
+    flagged = null
     const wasThinking = thinking
     cancelSearch()
     chess.undo()
@@ -391,6 +507,18 @@ $("playBest").onclick = () => {
 }
 $("analyseTime").onchange = () => { if (mode === "analyse") afterPositionChange() }
 
+for (const btn of $("tcGrid").querySelectorAll("button")) {
+    btn.onclick = () => {
+        tcMinutes = +btn.dataset.min
+        for (const b of $("tcGrid").querySelectorAll("button")) b.classList.toggle("active", b === btn)
+        $("tcNote").textContent = tcMinutes > 0
+            ? "No increment. The clock starts after White's first move."
+            : "No clock — take your time. Deep Chess thinks for up to 7 seconds per move."
+        updateTakeBack()
+        newGame()
+    }
+}
+
 for (const btn of $("colorSeg").querySelectorAll("button")) {
     btn.onclick = () => {
         colorChoice = btn.dataset.color
@@ -406,6 +534,7 @@ $("loadFen").onclick = () => {
         cancelSearch()
         chess.load(fen)
         gameStartFen = chess.fen()
+        resetClocks()
         msg.textContent = "Position loaded."
         msg.classList.remove("error")
         if (mode === "play") userColor = chess.turn()
@@ -432,6 +561,9 @@ new ResizeObserver(() => { $("evalBar").style.height = $("board").clientHeight +
 // Start
 // ===========================================================================
 $("fen").value = chess.fen()
+resetClocks()
+updateTakeBack()
+renderClocks()
 engine.ready.then(() => {
     updateStatus()
     renderMoves()

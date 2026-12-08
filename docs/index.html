@@ -21,19 +21,29 @@
             <p class="tagline">A homemade NNUE chess engine — running entirely in your browser</p>
         </div>
     </div>
-    <a class="gh-link" href="https://github.com/Sahil-M-Deo/Deep-Chess">Source on GitHub</a>
+    <nav class="site-nav">
+        <a href="index.html" class="current">Play</a>
+        <a href="about.html">About &amp; download</a>
+        <a href="https://github.com/Sahil-M-Deo/Deep-Chess">GitHub</a>
+    </nav>
 </header>
 
 <main class="layout">
     <section class="board-area">
-        <div class="eval-bar" id="evalBar" title="Engine evaluation (White's point of view)">
-            <div class="eval-fill" id="evalFill"></div>
-            <span class="eval-label" id="evalLabel">0.0</span>
+        <div class="clock-row" id="clockTop">
+            <span class="clock-name"></span><span class="clock-time"></span>
         </div>
-        <div class="board-wrap">
+        <div class="board-row">
+            <div class="eval-bar" id="evalBar" title="Engine evaluation (White's point of view)">
+                <div class="eval-fill" id="evalFill"></div>
+                <span class="eval-label" id="evalLabel">0.0</span>
+            </div>
             <div id="board" class="board"></div>
-            <div class="status" id="status" role="status" aria-live="polite">Loading engine…</div>
         </div>
+        <div class="clock-row" id="clockBottom">
+            <span class="clock-name"></span><span class="clock-time"></span>
+        </div>
+        <div class="status" id="status" role="status" aria-live="polite">Loading engine…</div>
     </section>
 
     <aside class="panel">
@@ -52,13 +62,24 @@
                 </div>
             </div>
             <div class="field">
-                <label class="field-label" for="level">Engine strength</label>
+                <span class="field-label">Time control</span>
+                <div class="tc-grid" id="tcGrid">
+                    <button data-min="1"><b>1 min</b><span>Bullet</span></button>
+                    <button data-min="3"><b>3 min</b><span>Blitz</span></button>
+                    <button data-min="5" class="active"><b>5 min</b><span>Blitz</span></button>
+                    <button data-min="10"><b>10 min</b><span>Rapid</span></button>
+                    <button data-min="0"><b>∞</b><span>Classical</span></button>
+                </div>
+                <p class="field-note" id="tcNote">No increment. The clock starts after White's first move.</p>
+            </div>
+            <div class="field">
+                <label class="field-label" for="level">Difficulty</label>
                 <select id="level">
-                    <option value="depth 2">Beginner — depth 2</option>
-                    <option value="depth 4">Casual — depth 4</option>
-                    <option value="depth 6">Club — depth 6</option>
-                    <option value="movetime 1000">Strong — 1 s per move</option>
-                    <option value="movetime 3000" selected>Full — 3 s per move</option>
+                    <option value="2">Beginner (depth 2)</option>
+                    <option value="4">Casual (depth 4)</option>
+                    <option value="6">Club (depth 6)</option>
+                    <option value="9">Strong (depth 9)</option>
+                    <option value="0" selected>Full strength</option>
                 </select>
             </div>
             <div class="buttons">
@@ -120,6 +141,7 @@
         Engine: alpha-beta search with a perspective NNUE (781→512 ×2 → 1, SCReLU) trained on ~7.9 M positions,
         compiled to WebAssembly. Nothing is sent to a server.
     </p>
+    <p><a href="about.html">How it works &amp; downloads</a> · <a href="https://github.com/Sahil-M-Deo/Deep-Chess">Source code</a></p>
     <p class="credits">
         Board: <a href="https://github.com/shaack/cm-chessboard">cm-chessboard</a> (MIT) ·
         Rules: <a href="https://github.com/jhlywa/chess.js">chess.js</a> (BSD-2) ·
