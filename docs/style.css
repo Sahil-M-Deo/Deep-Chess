@@ -315,3 +315,6 @@ table { border-collapse: collapse; width: 100%; font-size: .92rem; font-variant-
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 th { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 tr.hl td { background: var(--accent-soft); font-weight: 600; }
+
+/* In play mode the eval bar is hidden so the engine's assessment isn't given away */
+.play-mode .eval-bar { visibility: hidden; }

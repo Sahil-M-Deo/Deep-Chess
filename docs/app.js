@@ -353,6 +353,12 @@ function updateStatus() {
     el.textContent = text
 }
 
+function resetEvalBar() {
+    $("evalFill").style.height = "50%"
+    $("evalLabel").textContent = "0.0"
+    $("evalBar").classList.remove("black-better")
+}
+
 function clearEngineOutput() {
     $("engineEval").textContent = "—"
     $("enginePv").textContent = ""
@@ -375,11 +381,20 @@ function showInfo(info, fen) {
     if (fen !== chess.fen()) return
     lastInfo = info
     lastInfoFen = fen
+    const nps = info.time > 0 ? Math.round(info.nodes / info.time * 1000) : 0
+
+    // In a game, only show how hard the engine is thinking -- never its
+    // evaluation or its planned moves, which would give the game away.
+    if (mode === "play") {
+        $("engineEval").textContent = `Depth ${info.depth}`
+        $("engineStats").textContent = info.time >= 20 ? `${formatCount(nps)} positions/s` : ""
+        $("enginePv").textContent = `${formatCount(info.nodes)} positions searched`
+        return
+    }
     const whiteToMove = fen.split(" ")[1] === "w"
     const score = formatScore(info, whiteToMove)
 
     $("engineEval").textContent = score.text
-    const nps = info.time > 0 ? Math.round(info.nodes / info.time * 1000) : 0
     $("engineStats").textContent = `depth ${info.depth} · ${formatCount(info.nodes)} nodes` + (info.time >= 20 ? ` · ${formatCount(nps)}/s` : "")
     $("enginePv").textContent = pvToSan(fen, info.pv.slice(0, 12))
 
@@ -444,6 +459,8 @@ function renderMoves() {
 // ===========================================================================
 function setMode(newMode) {
     mode = newMode
+    document.body.classList.toggle("play-mode", mode === "play")
+    resetEvalBar()
     $("tabPlay").classList.toggle("active", mode === "play")
     $("tabAnalyse").classList.toggle("active", mode === "analyse")
     $("tabPlay").setAttribute("aria-selected", mode === "play")
@@ -561,6 +578,7 @@ new ResizeObserver(() => { $("evalBar").style.height = $("board").clientHeight +
 // Start
 // ===========================================================================
 $("fen").value = chess.fen()
+document.body.classList.add("play-mode")
 resetClocks()
 updateTakeBack()
 renderClocks()
